@@ -781,28 +781,11 @@
      ========================================================================== */
   function filteredLeads() {
     const q = state.prospectsSearch.trim().toLowerCase();
-    const selChs = Array.isArray(state.prospectsChannels) ? state.prospectsChannels : [];
-    const rStatus = state.prospectsReachStatus || 'all';
     return leadsOf().filter(l => {
       if (state.prospectsSeg === 'excluded') { if (!l.segments.includes('excluded')) return false; }
       else {
         if (l.segments.includes('excluded')) return false;
         if (state.prospectsSeg !== 'all' && !l.segments.includes(state.prospectsSeg)) return false;
-      }
-      const reachedChs = Array.isArray(l.outreachChannels) ? l.outreachChannels : [];
-      if (selChs.length === 0) {
-        if (rStatus === 'unreached' && reachedChs.length > 0) return false;
-        if (rStatus === 'reached' && reachedChs.length === 0) return false;
-      } else {
-        const hasAnySelectedChContact = selChs.some(c =>
-          c === 'email' ? ((l.contactsCount?.email || 0) + (l.contactsCount?.otherEmail || 0)) > 0
-            : c === 'whatsapp' ? ((l.contactsCount?.phone || 0) + (l.contactsCount?.social || 0)) > 0
-              : (l.contactsCount?.linkedin || 0) > 0
-        );
-        const reachedOnSelected = selChs.some(c => reachedChs.includes(c));
-        if (rStatus === 'reached' && !reachedOnSelected) return false;
-        if (rStatus === 'unreached' && reachedOnSelected) return false;
-        if (rStatus === 'all' && !hasAnySelectedChContact && !reachedOnSelected) return false;
       }
       if (state.prospectsTime === '30' && l.recencyDays > 30) return false;
       if (state.prospectsTime === '90' && l.recencyDays > 90) return false;
@@ -827,31 +810,7 @@
       fewSuppliers: p.counts.fewSuppliers,
       excluded: p.counts.excluded
     };
-    const selChs = Array.isArray(state.prospectsChannels) ? state.prospectsChannels : [];
-    const rStatus = state.prospectsReachStatus || 'all';
-    const isLuxy = p.id === 'proj-luxy';
-
-    /* Dynamic status counts scoped to selected channel(s) */
-    const activeLeads = leadsOf().filter(l => !l.segments.includes('excluded'));
-    let statusCounts;
-    if (isLuxy) {
-      const chReachedMap = { email: 186, whatsapp: 34, linkedin: 18 };
-      const reachedForSel = selChs.length === 0
-        ? 238
-        : Math.min(p.counts.all, selChs.reduce((s, c) => s + (chReachedMap[c] || 0), 0));
-      statusCounts = { reached: reachedForSel, unreached: Math.max(0, p.counts.all - reachedForSel) };
-    } else {
-      const reachedForSel = activeLeads.filter(l => {
-        const rc = l.outreachChannels || [];
-        return selChs.length === 0 ? rc.length > 0 : selChs.some(c => rc.includes(c));
-      }).length;
-      statusCounts = { reached: reachedForSel, unreached: Math.max(0, activeLeads.length - reachedForSel) };
-    }
-
-    const hasOutreachFilter = selChs.length > 0 || rStatus !== 'all';
-    const totalMatches = hasOutreachFilter
-      ? (state.prospectsSeg === 'all' && rStatus !== 'all' ? statusCounts[rStatus] : list.length)
-      : (segTotals[state.prospectsSeg] || list.length);
+    const totalMatches = segTotals[state.prospectsSeg] || list.length;
     const totalPages = Math.max(1, Math.ceil(totalMatches / state.prospectsPageSize));
     const curPage = Math.min(state.prospectsPage, totalPages);
 
@@ -860,19 +819,8 @@
       { k: 'recent', l: '近期采购', v: p.counts.recent },
       { k: 'multi', l: '多次采购', v: p.counts.multi },
       { k: 'fewSuppliers', l: '供应商较少', v: p.counts.fewSuppliers },
-      { k: 'excluded', l: '已排除', v: p.counts.excluded }
+      { k: 'excluded', l: '物流/货代', v: p.counts.excluded }
     ];
-
-    const chItems = [
-      { k: 'email', l: '邮件' },
-      { k: 'whatsapp', l: 'WhatsApp' },
-      { k: 'linkedin', l: 'LinkedIn' }
-    ];
-    const chLabelMap = { email: '邮件', whatsapp: 'WhatsApp', linkedin: 'LinkedIn' };
-    const statusLabelMap = { all: '全部状态', unreached: '未触达', reached: '已触达' };
-    const comboSummary = hasOutreachFilter
-      ? `${selChs.length ? selChs.map(c => chLabelMap[c]).join(' + ') : '全部渠道'} · ${statusLabelMap[rStatus]}`
-      : '';
 
     return `
       <div class="rf-wrap">
@@ -894,29 +842,7 @@
           </div>
         </section>
 
-        <!-- 1.5 Channel-First Multi-Select + Outreach Status Bar -->
-        ${state.prospectsSeg !== 'excluded' ? `
-          <section class="rf-outreach-dim-bar" aria-label="触达渠道与状态筛选" data-annotate="prospects-outreach-dim" data-annotate-label="触达渠道多选与状态筛选板块">
-            <div class="rf-odim-groups">
-              <span class="rf-odim-lbl">触达渠道</span>
-              <button type="button" class="rf-odim-pill is-ch ${selChs.length === 0 ? 'active' : ''}" data-action="toggle-pchannel" data-val="all" aria-pressed="${selChs.length === 0}">全部</button>
-              ${chItems.map(it => {
-                const on = selChs.includes(it.k);
-                return `<button type="button" class="rf-odim-pill is-ch ${on ? 'active' : ''}" data-action="toggle-pchannel" data-val="${it.k}" aria-pressed="${on}">${on ? '<span class="rf-odim-check">✓</span>' : ''}${it.l}</button>`;
-              }).join('')}
-
-              <span class="rf-odim-sep" aria-hidden="true"></span>
-
-              <span class="rf-odim-lbl">触达状态</span>
-              <button type="button" class="rf-odim-pill ${rStatus === 'all' ? 'active' : ''}" data-action="set-preach" data-val="all" aria-pressed="${rStatus === 'all'}">全部</button>
-              <button type="button" class="rf-odim-pill ${rStatus === 'unreached' ? 'active' : ''}" data-action="set-preach" data-val="unreached" aria-pressed="${rStatus === 'unreached'}">未触达<span>${statusCounts.unreached.toLocaleString()}</span></button>
-              <button type="button" class="rf-odim-pill ${rStatus === 'reached' ? 'active' : ''}" data-action="set-preach" data-val="reached" aria-pressed="${rStatus === 'reached'}">已触达<span>${statusCounts.reached.toLocaleString()}</span></button>
-            </div>
-            ${comboSummary ? `<span class="rf-odim-summary">${esc(comboSummary)}</span>` : ''}
-          </section>
-        ` : ''}
-
-        <!-- 2. Unified White Filter & Bulk Action Bar (Deduplicated + Calm Hierarchy) -->
+        <!-- 2. Unified White Filter & Bulk Action Bar -->
         <section class="rf-orig-bulk-bar" aria-label="筛选与批量操作">
           <div class="flex items-center gap-12 wrap">
             <label class="rf-check" style="align-items:center">
@@ -943,7 +869,7 @@
                 <option value="2" ${state.prospectsSup === '2' ? 'selected' : ''}>1–2 家</option>
                 <option value="5" ${state.prospectsSup === '5' ? 'selected' : ''}>≤ 5 家</option>
               </select>
-              ${(state.prospectsSearch || state.prospectsTime !== 'all' || state.prospectsFreq !== 'all' || state.prospectsSup !== 'all' || hasOutreachFilter) ? `<button type="button" class="rf-btn rf-btn-sm rf-btn-ghost" data-action="reset-pfilters">重置</button>` : ''}
+              ${(state.prospectsSearch || state.prospectsTime !== 'all' || state.prospectsFreq !== 'all' || state.prospectsSup !== 'all') ? `<button type="button" class="rf-btn rf-btn-sm rf-btn-ghost" data-action="reset-pfilters">重置</button>` : ''}
             </div>
           </div>
 
@@ -967,102 +893,58 @@
           </div>
         </div>
 
-        <!-- Lightened Original 4-Column Prospects Table -->
+        <!-- 2-Column Clean Enterprise Cards (Hover Elevated + Tactile Click) -->
         ${list.length === 0 ? `
           <div class="rf-card" style="text-align:center;padding:40px 20px">
             <strong>暂无符合条件的企业</strong>
             <div style="margin-top:12px"><button type="button" class="rf-btn rf-btn-sm" data-action="reset-pfilters">重置筛选</button></div>
           </div>
         ` : `
-          <section class="rf-orig-table-card" aria-label="潜在客户列表" data-annotate="prospects-table" data-annotate-label="潜在客户四列表格">
-            <div class="rf-orig-tbl-head">
-              <div>企业</div>
-              <div>采购信号</div>
-              <div>联系方式</div>
-              <div style="text-align:center">操作</div>
-            </div>
+          <div class="flex-col gap-12" data-annotate="prospects-list" data-annotate-label="潜在客户企业卡片列表">
             ${list.map(l => {
               const W = window.RF_WIDGETS;
               const chk = state.selectedIds.has(l.id);
               const tr = state.translatedIds.has(l.id);
               const ex = l.segments.includes('excluded');
-              const chNames = { email: '邮件', whatsapp: 'WA', linkedin: '领英' };
-              const reachedStr = (l.outreachChannels || []).map(c => chNames[c] || c).join(' / ');
               return `
-                <article class="rf-orig-tbl-row ${chk ? 'selected' : ''}" data-annotate="lead-row-${l.id}" data-annotate-label="企业行：${esc(l.name)}">
-                  <!-- Col 1: 企业 -->
-                  <div class="rf-orig-cell">
-                    <div class="rf-orig-ent-head">
-                      <input type="checkbox" data-action="sel-lead" data-id="${l.id}" ${chk ? 'checked' : ''} aria-label="选择 ${esc(l.name)}" style="width:15px;height:15px;margin-top:4px;accent-color:var(--rf-accent);cursor:pointer;flex-shrink:0">
-                      <div class="rf-orig-ent-body">
-                        <div class="flex items-center gap-8 wrap">
-                          <button type="button" class="rf-dossier-title" style="font-size:14.5px" data-action="open-detail" data-id="${l.id}" data-tab="overview">${esc(l.name)}</button>
-                          ${!ex && reachedStr ? `<span class="rf-reached-chip">已触达 · ${esc(reachedStr)}</span>` : ''}
-                          ${ex ? `<span class="rf-lite-signal-dot excluded">已排除</span>` : ''}
-                        </div>
-                        <div class="flex items-center gap-8 wrap" style="margin-top:4px">
-                          <span class="rf-dossier-country-row" style="margin:0">${W.flagSvg(l.countryCode)}<span>${esc(l.country)}</span></span>
-                          <button type="button" class="rf-lite-trans-btn" data-action="trans-lead" data-id="${l.id}">${tr ? '原文' : '译'}</button>
-                        </div>
-                        <p class="rf-lite-summary">${esc(tr ? l.summaryZh : l.summaryEn)}</p>
+                <article class="rf-lead-card ${chk ? 'selected' : ''}" data-card-lead="${l.id}" data-annotate="lead-row-${l.id}" data-annotate-label="企业卡：${esc(l.name)}">
+                  <div class="rf-lead-left">
+                    <input type="checkbox" data-action="sel-lead" data-id="${l.id}" ${chk ? 'checked' : ''} aria-label="选择 ${esc(l.name)}" style="width:15px;height:15px;margin-top:4px;accent-color:var(--rf-accent);cursor:pointer;flex-shrink:0">
+                    <div style="min-width:0;flex:1">
+                      <div class="flex items-center justify-between gap-8 wrap">
+                        <button type="button" class="rf-lead-name" data-action="open-detail" data-id="${l.id}" data-tab="overview">${esc(l.name)}</button>
+                        <button type="button" class="rf-btn-ghost" style="border:0;padding:2px 7px;border-radius:6px;font-size:12px;color:var(--rf-muted);white-space:nowrap;flex-shrink:0" data-action="trans-lead" data-id="${l.id}">${tr ? '原文' : '译为中文'}</button>
                       </div>
+                      <div class="rf-lead-meta">
+                        <span class="rf-country-inline">${W.flagSvg(l.countryCode || l.country)}<span>${esc(l.country)}</span></span>
+                        <span>· ${esc(l.address)}${l.website && l.website !== '—' ? ` · ${esc(l.website)}` : ''}</span>
+                      </div>
+                      <p class="rf-lead-desc">${esc(tr ? l.summaryZh : l.summaryEn)}</p>
                     </div>
                   </div>
 
-                  <!-- Col 2: 采购信号 -->
-                  <div class="rf-orig-cell">
-                    <span class="rf-cat-square" style="margin-bottom:6px">${esc(l.hitCategory)}</span>
-                    <div class="rf-trade-facts" style="font-size:12.5px">
-                      <b class="tabular">${l.trades}</b> 次采购 · <b class="tabular">${l.suppliers}</b> 家供应商 · <span class="tabular muted">${esc(l.lastTrade)}</span>
+                  <div class="rf-lead-right">
+                    <div class="flex-col gap-8">
+                      <div class="rf-trade-line">
+                        <span class="rf-tag">${esc(l.hitCategory)}</span>
+                        <span>相关贸易 <strong class="tabular">${l.trades} 次</strong></span>
+                        <span>供应商 <strong class="tabular">${l.suppliers} 家</strong></span>
+                      </div>
+                      ${W.renderCompactChannelRow(l)}
                     </div>
-                    <div class="rf-trade-sub-meta" style="margin-top:4px;font-size:12px">
-                      ${esc(l.hitProduct)}${l.amountUsd > 0 ? ` · <b class="tabular" style="color:var(--rf-ink)">$${l.amountUsd.toLocaleString('en-US')}</b>` : ''}
-                    </div>
-                  </div>
 
-                  <!-- Col 3: 联系方式 (Compact Horizontal Chips, Click to Inspect) -->
-                  <div class="rf-orig-cell">
-                    <div class="rf-lite-contacts-row">
-                      <button type="button" class="rf-lite-ch-chip" data-action="open-detail" data-id="${l.id}" data-tab="contacts" title="查看互联网邮箱">
-                        ${W.CH_ICONS.mail}<span>邮箱</span><b>${l.contactsCount.email + (l.contactsCount.otherEmail || 0)}</b>
-                      </button>
-                      ${l.contactsCount.linkedin > 0 ? `
-                        <button type="button" class="rf-lite-ch-chip" data-action="open-detail" data-id="${l.id}" data-tab="contacts" title="查看领英联系人">
-                          ${W.CH_ICONS.linkedin}<span>领英</span><b>${l.contactsCount.linkedin}</b>
-                        </button>
-                      ` : ''}
-                      ${l.contactsCount.phone > 0 ? `
-                        <button type="button" class="rf-lite-ch-chip" data-action="open-detail" data-id="${l.id}" data-tab="contacts" title="查看电话 / WhatsApp">
-                          ${W.CH_ICONS.phone}<span>电话</span><b>${l.contactsCount.phone}</b>
-                        </button>
-                      ` : ''}
-                      ${l.contactsCount.social > 0 ? `
-                        <button type="button" class="rf-lite-ch-chip" data-action="open-detail" data-id="${l.id}" data-tab="contacts" title="查看社媒渠道">
-                          ${W.socialLogoStack(l)}<b>${l.contactsCount.social}</b>
-                        </button>
-                      ` : ''}
-                    </div>
-                  </div>
-
-                  <!-- Col 4: 操作 (Clear Primary + Prominent Secondary Detail + Quiet Exclude) -->
-                  <div class="rf-orig-cell">
-                    <div class="rf-lite-row-ops">
-                      ${!ex ? `
-                        <button type="button" class="rf-lite-op-primary" data-action="one-click-fu" data-id="${l.id}">触达</button>
-                        <div class="rf-lite-op-subrow">
-                          <button type="button" class="rf-lite-op-detail" data-action="open-detail" data-id="${l.id}" data-tab="overview">详情</button>
-                          <button type="button" class="rf-lite-text-op muted-op" data-action="exclude-lead" data-id="${l.id}">排除</button>
-                        </div>
-                      ` : `
-                        <button type="button" class="rf-lite-op-detail" style="width:100%;height:34px" data-action="open-detail" data-id="${l.id}" data-tab="overview">详情</button>
-                        <button type="button" class="rf-lite-text-op" style="align-self:center" data-action="exclude-lead" data-id="${l.id}">恢复为候选</button>
-                      `}
+                    <div class="flex items-center justify-between wrap gap-8">
+                      <div class="flex items-center gap-8 wrap">
+                        <button type="button" class="rf-btn rf-btn-sm" data-action="open-detail" data-id="${l.id}" data-tab="overview">查看详情</button>
+                        ${!ex ? `<button type="button" class="rf-btn rf-btn-sm rf-btn-dark" data-action="one-click-fu" data-id="${l.id}">一键触达</button>` : ''}
+                      </div>
+                      <button type="button" class="rf-lite-text-op muted-op" data-action="exclude-lead" data-id="${l.id}">${ex ? '恢复为候选' : '排除'}</button>
                     </div>
                   </div>
                 </article>
               `;
             }).join('')}
-          </section>
+          </div>
         `}
       </div>
     `;
@@ -1889,7 +1771,15 @@
     if (state.accountOpen && !e.target.closest('.rf-account-pop') && !e.target.closest('[data-action="toggle-account"]')) { state.accountOpen = false; render(); }
 
     const btn = e.target.closest('[data-action]');
-    if (!btn) return;
+    if (!btn) {
+      const card = e.target.closest('[data-card-lead]');
+      if (card && !e.target.closest('button,input,a,label')) {
+        state.detailLeadId = card.dataset.cardLead;
+        state.detailTab = 'overview';
+        render();
+      }
+      return;
+    }
     const a = btn.dataset.action;
     switch (a) {
       case 'toggle-lang': state.authLang = state.authLang === 'zh' ? 'en' : 'zh'; render(); break;
@@ -2774,6 +2664,12 @@
     () => Object.values(DATA.leadsByProject).flat().find(x => x.id === state.detailLeadId),
     render
   );
+  document.addEventListener('mouseover', (e) => {
+    const cell = e.target.closest?.('.rf-hm-cell');
+    if (!cell) return;
+    const out = document.getElementById('rf-hm-readout');
+    if (out) out.textContent = `${cell.dataset.hmDay} · ${cell.dataset.hmDesc}`;
+  });
   render();
 
   if (typeof window.initRFAnnotations === 'function') {

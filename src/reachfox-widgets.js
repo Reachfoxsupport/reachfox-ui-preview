@@ -834,16 +834,38 @@
     `;
   }
 
+  function buildDailyUsageCells() {
+    const weeks = 20;
+    const total = weeks * 7;
+    const base = new Date(2026, 11, 2); // 2026-12-02
+    const lvText = ['无使用', '低用量', '常规用量', '较活跃', '高峰用量'];
+    const cells = [];
+    let activeDays = 0;
+    for (let i = total - 1; i >= 0; i--) {
+      const d = new Date(base.getTime() - i * 86400000);
+      const dow = d.getDay();
+      const seed = ((i * 37 + dow * 13 + 7) * 2654435761) >>> 0;
+      const r = (seed % 100);
+      let lv = 0;
+      if (dow === 0 || dow === 6) {
+        lv = r < 68 ? 0 : r < 90 ? 1 : 2;
+      } else {
+        lv = r < 18 ? 0 : r < 44 ? 1 : r < 72 ? 2 : r < 90 ? 3 : 4;
+      }
+      if (i < 5 && dow !== 0 && dow !== 6) lv = Math.max(lv, i === 0 ? 3 : 2);
+      if (lv > 0) activeDays++;
+      const mm = String(d.getMonth() + 1).padStart(2, '0');
+      const dd = String(d.getDate()).padStart(2, '0');
+      cells.push({ date: `${mm}/${dd}`, lv, desc: lvText[lv] });
+    }
+    return { cells, activeDays, weeks };
+  }
+
   function renderSubscriptionView(DATA, state, ico) {
     const u = DATA.user;
     const rec = DATA.orders[0];
     const ann = state.billingCycle === 'annual';
-    const totalLeft = u.planQuotaLeft + u.bonusQuotaLeft;
-    const totalCap = u.planQuotaTotal + u.bonusQuotaTotal;
-    const totalPct = totalCap > 0 ? Math.min(100, Math.round((totalLeft / totalCap) * 100)) : 0;
-    const totalBuyers = (DATA.projects || []).reduce((acc, p) => acc + (p.counts?.all || 0), 0);
-    const verifiedContacts = Math.round(totalBuyers * 0.37);
-    const outreachSent = 238;
+    const hm = buildDailyUsageCells();
 
     return `
       <div class="rf-wrap" style="gap:16px">
@@ -852,9 +874,9 @@
           <button type="button" class="rf-btn rf-btn-sm rf-btn-pill" data-action="nav" data-view="orders">${ico('receipt')} 订单记录</button>
         </div>
 
-        <!-- Hero Billing Grid (Value-Delivered + Calm Percentage Quota) -->
+        <!-- Hero Billing Grid (Dual Percentage Quota + Codex-Style Daily Usage Heatmap) -->
         <div class="rf-sub-top-grid">
-          <section class="rf-sub-value-card" data-annotate="sub-quota-card" data-annotate-label="订阅价值与余量总览卡">
+          <section class="rf-sub-value-card" data-annotate="sub-quota-card" data-annotate-label="订阅余量与每日用量热力图">
             <div class="flex items-center justify-between wrap" style="gap:12px">
               <div class="flex items-center wrap" style="gap:10px">
                 <span class="rf-plan-dark-pill">${esc(u.plan)}<span>年付版</span></span>
@@ -865,47 +887,56 @@
             </div>
 
             <div class="rf-sub-hero-body">
-              <!-- Left: Percentage-Only Calm Abundance Gauge -->
-              <div class="rf-sub-pct-panel">
-                ${ringGauge(totalPct, 'amber', 'total')}
-                <div class="rf-sub-pct-meta">
-                  <span class="rf-sub-pct-status"><i></i>${totalPct >= 50 ? '本期额度充裕' : totalPct >= 20 ? '额度正常可用' : '建议补充额度'}</span>
-                  <span class="rf-sub-pct-sub tabular">月度 ${u.planQuotaPct}% · 赠送 ${u.bonusQuotaPct}%</span>
-                  <span class="rf-sub-pct-sub tabular">${esc(u.dates.periodEnd.split(' ')[0].slice(5))} 自动刷新</span>
+              <!-- Left: Dual Percentage-Only Quota Rings (Original Plan + Bonus) -->
+              <div class="rf-sub-dual-pct">
+                <div class="rf-sub-pct-row">
+                  ${ringGauge(u.planQuotaPct, 'amber', 'monthly')}
+                  <div class="rf-sub-pct-meta">
+                    <strong>套餐额度剩余</strong>
+                    <span class="rf-sub-pct-sub tabular">${esc(u.dates.periodEnd.split(' ')[0].slice(5))} 自动刷新</span>
+                  </div>
+                </div>
+                <div class="rf-sub-pct-row">
+                  ${ringGauge(u.bonusQuotaPct, 'teal', 'bonus')}
+                  <div class="rf-sub-pct-meta">
+                    <strong>赠送额度剩余</strong>
+                    <span class="rf-sub-pct-sub tabular">优先抵扣 · ${esc(u.dates.bonusEnd.split(' ')[0].slice(5))} 到期</span>
+                  </div>
                 </div>
               </div>
 
-              <!-- Right: Concrete Business Value Delivered by Subscription -->
-              <div class="rf-sub-roi-wrap">
-                <span class="rf-sub-roi-kicker">本周期已为你沉淀的获客成果</span>
-                <div class="rf-sub-roi-grid">
-                  <div class="rf-sub-roi-tile">
-                    <strong class="din">${totalBuyers.toLocaleString()}</strong>
-                    <span>海外潜在买家</span>
-                  </div>
-                  <div class="rf-sub-roi-tile">
-                    <strong class="din">${verifiedContacts.toLocaleString()}</strong>
-                    <span>已核验邮箱</span>
-                  </div>
-                  <div class="rf-sub-roi-tile">
-                    <strong class="din">${outreachSent.toLocaleString()}</strong>
-                    <span>已启动触达</span>
-                  </div>
+              <!-- Right: Codex-Style Daily Usage Activity Squares -->
+              <div class="rf-sub-heatmap-panel" data-annotate="sub-daily-heatmap" data-annotate-label="每日用量热力方格">
+                <div class="rf-hm-head">
+                  <span class="rf-hm-title">每日用量</span>
+                  <span id="rf-hm-readout" class="rf-hm-readout">近 ${hm.weeks} 周活跃 ${hm.activeDays} 天</span>
+                </div>
+                <div class="rf-hm-grid" role="img" aria-label="近 ${hm.weeks} 周每日额度使用热力图">
+                  ${hm.cells.map(c => `<span class="rf-hm-cell lv-${c.lv}" data-hm-day="${c.date}" data-hm-desc="${c.desc}" title="${c.date} · ${c.desc}"></span>`).join('')}
+                </div>
+                <div class="rf-hm-foot">
+                  <span>悬停方格查看当日活跃度</span>
+                  <span class="rf-hm-legend" aria-hidden="true">
+                    <span>少</span>
+                    <i style="background:#f0eee8"></i>
+                    <i style="background:#fde6c2"></i>
+                    <i style="background:#f6be6c"></i>
+                    <i style="background:#e88b22"></i>
+                    <i style="background:#b84f0a"></i>
+                    <span>多</span>
+                  </span>
                 </div>
               </div>
             </div>
           </section>
 
-          <!-- Right: Stacked CDK Ticket + Receipt Mini-Card -->
+          <!-- Right: Clean CDK & Recent Order Cards (Left Small Icons Removed) -->
           <div class="rf-sub-right-stack">
             <section class="rf-cdk-compact">
               <div class="flex items-center justify-between gap-8">
-                <div class="flex items-center gap-8">
-                  <span class="rf-ico-chip amber">${ico('gift')}</span>
-                  <div>
-                    <strong style="font-size:14.5px;display:block;line-height:1.25">兑换额度（CDK）</strong>
-                    <span class="muted" style="font-size:11.5px">全项目共用，不改变套餐服务期</span>
-                  </div>
+                <div>
+                  <strong style="font-size:14.5px;display:block;line-height:1.25">兑换额度（CDK）</strong>
+                  <span class="muted" style="font-size:11.5px">全项目共用，不改变套餐服务期</span>
                 </div>
                 <button type="button" class="rf-link" style="font-size:12px" data-action="toggle-cdk">记录 (${DATA.cdkHistory.length})</button>
               </div>
@@ -918,12 +949,9 @@
 
             <section class="rf-recent-order-mini">
               <div class="flex items-center justify-between gap-8">
-                <div class="flex items-center gap-8">
-                  <span class="rf-ico-chip teal">${ico('receipt')}</span>
-                  <div>
-                    <strong style="font-size:13.5px;display:block;line-height:1.25">${esc(rec.plan)}</strong>
-                    <span class="muted tabular" style="font-size:11.5px;display:inline-flex;align-items:center;gap:5px">${renderPayChannelInline(rec.channel, rec.provider)}<span>· ${esc(rec.createdAt.split(' ')[0])}</span></span>
-                  </div>
+                <div>
+                  <strong style="font-size:13.5px;display:block;line-height:1.25">${esc(rec.plan)}</strong>
+                  <span class="muted tabular" style="font-size:11.5px;display:inline-flex;align-items:center;gap:5px">${renderPayChannelInline(rec.channel, rec.provider)}<span>· ${esc(rec.createdAt.split(' ')[0])}</span></span>
                 </div>
                 <span class="rf-tag rf-tag-green" style="height:21px;font-size:11px">${esc(rec.statusLabel)}</span>
               </div>
