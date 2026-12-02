@@ -246,6 +246,11 @@ body {
   flex-shrink: 0;
 }
 
+.rf-sub-pct-row .rf-ring-wrap svg {
+  width: 48px;
+  height: 48px;
+}
+
 .rf-sub-pct-row .rf-ring-val {
   font-size: 12.5px;
   font-weight: 700;

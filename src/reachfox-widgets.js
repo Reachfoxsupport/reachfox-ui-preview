@@ -835,7 +835,7 @@
   }
 
   function buildDailyUsageCells() {
-    const weeks = 20;
+    const weeks = 24;
     const total = weeks * 7;
     const base = new Date(2026, 11, 2); // 2026-12-02
     const lvText = ['无使用', '低用量', '常规用量', '较活跃', '高峰用量'];
